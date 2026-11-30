@@ -23,7 +23,7 @@ class PVPShoppeScraper(BaseScraper):
         'OP-13':  r'OP-?13|carrying\s*on\s*his\s*will',
         'OP-14':  r'OP-?14|azure\s*sea',
         'EB-02':  r'EB-?02|anime\s*25th',
-        'EB-03':  r'EB-?03|heroines',
+        'EB-03':  r'EB-?03|heroines(?!.*vol\.?\s*2)',
         'PRB-02': r'PRB-?02|premium\s*vol\s*2',
     }
 

@@ -72,7 +72,7 @@ def health_json():
 
     since = datetime.utcnow() - timedelta(hours=24)
     for name, status in statuses.items():
-        retailer = Retailer.query.filter_by(name=name).first()
+        retailer = _retailer_for_status(manager, name)
         if retailer:
             status["prices_last_24h"] = (
                 PriceHistory.query
@@ -82,6 +82,9 @@ def health_json():
                 )
                 .count()
             )
+            newest = (PriceHistory.query.filter_by(retailer_id=retailer.id)
+                      .order_by(PriceHistory.scraped_at.desc()).first())
+            status["newest_price_at"] = newest.scraped_at.isoformat() if newest else None
         else:
             status["prices_last_24h"] = 0
 
@@ -90,7 +93,28 @@ def health_json():
             if isinstance(val, datetime):
                 status[key] = val.isoformat()
 
+    # NOTE: total_runs etc. above come from a fresh ScraperManager, so they are
+    # always 0. Use prices_last_24h / newest_price_at and the scheduler block.
+    from flask import current_app
+    sched = current_app.extensions.get("apscheduler")
+    statuses["_scheduler"] = {
+        "running": bool(sched and sched.running),
+        "jobs": [{"id": j.id, "next_run": j.next_run_time.isoformat() if j.next_run_time else None}
+                 for j in (sched.get_jobs() if sched else [])],
+    }
     return jsonify(statuses)
+
+
+def _retailer_for_status(manager, name):
+    """Find the DB retailer for a scraper by slug (DB names differ, e.g.
+    'Rare Cards Japan' vs scraper name 'RareCardsJapan')."""
+    scraper = manager.get_scraper(name)
+    slug = getattr(scraper, "retailer_slug", None)
+    if slug:
+        r = Retailer.query.filter_by(slug=slug).first()
+        if r:
+            return r
+    return Retailer.query.filter_by(name=name).first()
 
 
 @admin_bp.route("/ping")
@@ -372,6 +396,9 @@ def debug_fuji_api():
     targets = {
         "store_api": "https://www.fujicardshop.com/wp-json/wc/store/v1/products?per_page=3",
         "category_page": "https://www.fujicardshop.com/product-category/one-piece/?currency=USD",
+        # The exact URL the daily scrape uses (page 1).
+        "scrape_url": (f"{s.API_URL}?per_page={s.PER_PAGE}&page=1"
+                       "&category=one-piece&currency=USD"),
     }
     for name, url in targets.items():
         try:

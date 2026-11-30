@@ -18,6 +18,7 @@ Environment variables required:
 
 from __future__ import annotations
 
+import html as _html
 import logging
 from datetime import datetime, timedelta
 from typing import List, Optional
@@ -612,13 +613,17 @@ def _build_price_sync_html(summary: dict) -> str:
     stale_banner = ""
     if summary.get("fuji_stale"):
         age = summary.get("fuji_age_hours")
-        age_txt = (f"{age/24:.0f} days old" if age and age >= 48 else (f"{age:.0f} hours old" if age else "missing"))
+        age_txt = (f"{age/24:.0f} days old" if age is not None and age >= 48
+                   else (f"{age:.0f} hours old" if age is not None else "no Fuji data at all"))
+        why = (f"Today's Fuji scrape failed ({_html.escape(str(summary.get('note') or 'no rows'))}), so the sync was skipped."
+               if summary.get("sync_skipped")
+               else f"{summary.get('fuji_stale_count', 0)} products were skipped because the Fuji scraper has not refreshed.")
         stale_banner = f"""
       <tr><td style="padding:0 28px;">
         <div style="background:#fdecea;border:1px solid #f5c2c0;border-radius:8px;padding:14px 16px;">
           <div style="font-size:14px;font-weight:700;color:{_PS_RED};">⚠ Competitor price data is stale ({age_txt})</div>
           <div style="font-size:13px;color:#7a2b25;margin-top:4px;line-height:1.5;">
-            {summary.get('fuji_stale_count', 0)} products were skipped because the Fuji scraper has not refreshed.
+            {why}
             Prices are <b>not</b> being updated. Check the scraper service before relying on this report.
           </div>
         </div>
@@ -710,8 +715,10 @@ def send_price_sync_report(summary: dict) -> None:
     counts = summary.get("counts", {})
     date_str = datetime.utcnow().strftime("%Y-%m-%d")
     tag = "DRY RUN" if summary.get("dry_run", True) else "LIVE"
-    if summary.get("fuji_stale"):
-        subject = f"⚠ [RCJ Price Sync {tag}] {date_str} — competitor data STALE, prices not updating"
+    if summary.get("sync_skipped"):
+        subject = f"⚠️ Fuji prices stale – sync skipped [RCJ Price Sync {date_str}]"
+    elif summary.get("fuji_stale"):
+        subject = f"⚠️ Fuji prices stale – prices not updating [RCJ Price Sync {tag} {date_str}]"
     else:
         subject = (f"[RCJ Price Sync {tag}] {date_str} — "
                    f"{counts.get('auto_applied', 0)} applied, {counts.get('held', 0)} to review")

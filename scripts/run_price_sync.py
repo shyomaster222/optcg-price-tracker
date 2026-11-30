@@ -42,6 +42,29 @@ def refresh_prices_or_raise() -> int:
     return len(fuji_rows)
 
 
+def stale_skip_summary(app, error: Exception) -> dict:
+    """Summary for a day where the Fuji refresh failed: no sync, loud email.
+
+    Before this, the refresh failure raised straight out of main(), so the job
+    exited without sending ANY email. That is how Fuji data went stale from
+    19 Sep to 30 Nov 2026 with no alarm."""
+    from datetime import datetime
+    from app.services.price_sync_service import fuji_freshness
+
+    summary = {
+        "enabled": app.config.get("PRICE_SYNC_ENABLED", False),
+        "dry_run": app.config.get("PRICE_SYNC_DRY_RUN", True),
+        "results": [],
+        "counts": {"auto_applied": 0, "held": 0, "skipped": 0, "error": 0},
+        "run_at": datetime.utcnow().isoformat(),
+        "sync_skipped": True,
+        "note": str(error)[:300],
+    }
+    summary.update(fuji_freshness(app.config.get("FUJI_FRESH_HOURS", 48)))
+    summary["fuji_stale"] = True  # today's refresh failed, whatever the DB says
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser(description="RCJ <- Fuji price sync")
     parser.add_argument("--email", action="store_true", help="Send the summary/review email after the run")
@@ -64,7 +87,15 @@ def main():
 
         if args.refresh_prices:
             print("\nRefreshing competitor prices before the sync...")
-            fuji_count = refresh_prices_or_raise()
+            try:
+                fuji_count = refresh_prices_or_raise()
+            except Exception as exc:  # fail closed, but LOUDLY
+                print(f"FUJI REFRESH FAILED: {exc}. Skipping the sync.")
+                if args.email:
+                    from app.services.email_service import send_price_sync_report
+                    send_price_sync_report(stale_skip_summary(app, exc))
+                    print("Stale alert email sent.")
+                sys.exit(1)
             print(f"FujiCardShop returned {fuji_count} rows.")
 
         summary = run_price_sync()

@@ -31,7 +31,7 @@ class TCGHobbyScraper(BaseScraper):
         'OP-14': r'OP-?14|azure\s*sea|seven\s*heroes',
         'EB-01': r'EB-?01|EB01|memorial\s*collection',
         'EB-02': r'EB-?02|EB02|anime\s*25th',
-        'EB-03': r'EB-?03|EB03|heroines',
+        'EB-03': r'EB-?03|EB03|heroines(?!.*vol\.?\s*2)',
         'EB-04': r'EB-?04|EB04|egghead',
         'PRB-01': r'PRB-?01|PRB01|the\s*best\s*premium',
     }

@@ -30,7 +30,7 @@ class FPTradingCardsScraper(BaseScraper):
         'OP-14': r'OP-?14|azure\s*sea',
         'EB-01': r'EB-?01|memorial',
         'EB-02': r'EB-?02|anime\s*25th',
-        'EB-03': r'EB-?03|heroines',
+        'EB-03': r'EB-?03|heroines(?!.*vol\.?\s*2)',
         'PRB-01': r'PRB-?01|the\s*best(?!\s*vol)',
         'PRB-02': r'PRB-?02|the\s*best\s*vol\.?\s*2',
     }

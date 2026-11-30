@@ -78,6 +78,25 @@ def _latest_fuji_price(fuji_retailer_id: int, set_code: str, product_type: str,
             "scraped_at": row.scraped_at, "source_url": row.source_url}
 
 
+def fuji_freshness(fresh_hours: float = 48) -> dict:
+    """Data-freshness alarm keyed on the AGE OF THE NEWEST Fuji row overall (a scrape
+    outage), NOT per-product skips, so a product Fuji simply doesn't carry can't trip
+    it. NO data at all (or no Fuji retailer) counts as stale too."""
+    fuji = Retailer.query.filter_by(slug="fujicardshop").first()
+    newest = (
+        PriceHistory.query.filter_by(retailer_id=fuji.id)
+        .order_by(PriceHistory.scraped_at.desc()).first()
+    ) if fuji is not None else None
+    newest_at = newest.scraped_at if newest else None
+    age_hours = (round((datetime.utcnow() - newest_at).total_seconds() / 3600, 1)
+                 if newest_at is not None else None)
+    return {
+        "fuji_last_scraped": newest_at.isoformat() if newest_at else None,
+        "fuji_age_hours": age_hours,
+        "fuji_stale": newest_at is None or age_hours > fresh_hours,
+    }
+
+
 def run_price_sync() -> dict:
     """Run one sync pass. Returns a summary dict with per-product results."""
     cfg = current_app.config
@@ -90,6 +109,8 @@ def run_price_sync() -> dict:
         "counts": {AUTO_APPLIED: 0, HELD: 0, SKIPPED: 0, ERROR: 0},
         "run_at": datetime.utcnow().isoformat(),
     }
+    # Freshness first, so every early return below still carries the stale alarm.
+    summary.update(fuji_freshness(cfg.get("FUJI_FRESH_HOURS", 48)))
 
     if not cfg.get("PRICE_SYNC_ENABLED", False):
         logger.info("price_sync: PRICE_SYNC_ENABLED is false; nothing to do")
@@ -206,20 +227,6 @@ def run_price_sync() -> dict:
 
         _record(result, dry_run, summary)
 
-    # Data-freshness alarm keyed on the AGE OF THE NEWEST Fuji row overall (a scrape
-    # outage), NOT per-product skips — a product Fuji simply doesn't carry must not
-    # trip the alarm. This is what makes a silent outage impossible to miss.
-    fresh_hours = cfg.get("FUJI_FRESH_HOURS", 48)
-    newest = (
-        PriceHistory.query.filter_by(retailer_id=fuji.id)
-        .order_by(PriceHistory.scraped_at.desc()).first()
-    )
-    newest_at = newest.scraped_at if newest else None
-    age_hours = (round((datetime.utcnow() - newest_at).total_seconds() / 3600, 1)
-                 if newest_at is not None else None)
-    summary["fuji_last_scraped"] = newest_at.isoformat() if newest_at else None
-    summary["fuji_age_hours"] = age_hours
-    summary["fuji_stale"] = newest_at is None or age_hours > fresh_hours
     # Products that couldn't be priced because Fuji has no current listing for them.
     summary["fuji_stale_count"] = sum(
         1 for r in summary["results"] if "no fresh Fuji" in (r["reason"] or "")
