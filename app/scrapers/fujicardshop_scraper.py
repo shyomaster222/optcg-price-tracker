@@ -56,7 +56,11 @@ class FujiCardShopScraper(BaseScraper):
         'OP-16': r'OP-?16|hour\s*of\s*decisive\s*battle|decisive\s*battle',
         'EB-01': r'EB-?01|memorial',
         'EB-02': r'EB-?02|anime\s*25th',
-        'EB-03': r'EB-?03|heroines',
+        # EB-05 is "Heroines Edition vol.2": it must be checked before EB-03 and
+        # EB-03 must not match "heroines ... vol.2" (it used to, so EB-05 rows
+        # were stored as a second EB-03 box/case price).
+        'EB-05': r'EB-?05|heroines\s*edition\s*vol\.?\s*2|heroines\s*vol\.?\s*2',
+        'EB-03': r'EB-?03|heroines(?!.*vol\.?\s*2)',
         'EB-04': r'EB-?04|egghead',
         'OP-17': r'OP-?17|world.?s\s*strongest\s*warriors',
         'PRB-01': r'PRB-?01|the\s*best(?!\s*vol)',
@@ -66,6 +70,11 @@ class FujiCardShopScraper(BaseScraper):
     # WooCommerce Store API — reachable from Railway (the HTML page is Cloudflare
     # 403'd from datacenter IPs). Returns clean JSON incl. USD prices + stock.
     API_URL = "https://www.fujicardshop.com/wp-json/wc/store/v1/products"
+    # Fuji's Cloudflare returns a 403 "Just a moment..." challenge for
+    # per_page=100 (the WooCommerce max) while 50 passes. per_page=100 is what
+    # silently killed every Fuji scrape from 19 Sep 2026. Keep this at 50.
+    PER_PAGE = 50
+    MAX_PAGES = 20
 
     @property
     def retailer_name(self) -> str:
@@ -76,16 +85,22 @@ class FujiCardShopScraper(BaseScraper):
         return "fujicardshop"
 
     def scrape(self) -> List[dict]:
-        """Scrape Japanese One Piece sealed product from Fuji's Store API (USD)."""
+        """Scrape Japanese One Piece sealed product from Fuji's Store API (USD).
+
+        Raises if the first page can't be fetched, so the run is recorded as a
+        FAILURE (and the daily cron fails closed) instead of a silent empty
+        success. A later page failing keeps what was already collected."""
         results = []
         page = 1
-        while True:
-            url = (f"{self.API_URL}?per_page=100&page={page}"
+        while page <= self.MAX_PAGES:
+            url = (f"{self.API_URL}?per_page={self.PER_PAGE}&page={page}"
                    f"&category=one-piece&currency=USD")
             try:
                 products = self.fetch(url).json()
             except Exception as e:
                 logger.error("FujiCardShop API error (page %d): %s", page, e)
+                if page == 1:
+                    raise RuntimeError(f"FujiCardShop API unreachable: {e}") from e
                 break
             if not products:
                 break
@@ -93,7 +108,7 @@ class FujiCardShopScraper(BaseScraper):
                 rec = self._parse_api_product(p)
                 if rec:
                     results.append(rec)
-            if len(products) < 100:
+            if len(products) < self.PER_PAGE:
                 break
             page += 1
         logger.info("FujiCardShop: found %d sealed price records", len(results))

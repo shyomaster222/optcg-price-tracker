@@ -145,4 +145,5 @@ def _start_scheduler(app: Flask) -> None:
     )
 
     scheduler.start()
+    app.extensions["apscheduler"] = scheduler  # exposed read-only via /admin/health/json
     logger.info("APScheduler started with scraping / alert-eval / archival / daily-email jobs")

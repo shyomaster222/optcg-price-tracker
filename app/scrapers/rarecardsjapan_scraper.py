@@ -43,7 +43,7 @@ SET_PATTERNS = {
     "OP-16": r"OP-?16|hour\s*of\s*decisive\s*battle|decisive\s*battle",
     "EB-01": r"EB-?01|memorial\s*collection",
     "EB-02": r"EB-?02|anime\s*25th",
-    "EB-03": r"EB-?03|heroines",
+    "EB-03": r"EB-?03|heroines(?!.*vol\.?\s*2)",
     "EB-04": r"EB-?04|egghead",
     # PRB-01 must NOT match "The Best vol.2" (that's PRB-02) — negative lookahead.
     "PRB-01": r"PRB-?01|the\s*best(?!\s*vol)",
